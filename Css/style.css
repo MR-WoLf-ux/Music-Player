@@ -150,6 +150,25 @@
     box-shadow: 0 0 20px rgba(255, 0, 119, 0.35), inset 0 0 35px #000;
 }
 
+html {
+    background-color: #090b0d;
+}
+
+/* View Transition API: Circular Reveal Layering */
+::view-transition-old(root),
+::view-transition-new(root) {
+    animation: none;
+    mix-blend-mode: normal;
+}
+
+::view-transition-old(root) {
+    z-index: 1;
+}
+
+::view-transition-new(root) {
+    z-index: 2;
+}
+
 * {
     box-sizing: border-box;
     font-family: "Vazirmatn", sans-serif;
@@ -193,6 +212,7 @@ body {
     position: relative;
     overflow: hidden;
     flex-shrink: 0;
+    transition: box-shadow 0.45s cubic-bezier(0.22, 1, 0.36, 1);
 }
 .wood-left {
     border-right: 2px solid rgba(0, 0, 0, 0.7);
@@ -281,7 +301,8 @@ body {
     box-shadow: 0 40px 90px rgba(0, 0, 0, 0.85), 0 10px 30px rgba(0, 0, 0, 0.6),
         inset 0 1px 1px rgba(255, 255, 255, 0.25);
     position: relative;
-    transition: all 0.4s ease;
+    transition: background-color 0.45s cubic-bezier(0.22, 1, 0.36, 1),
+        box-shadow 0.45s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .deck-faceplate {
@@ -289,7 +310,10 @@ body {
     border: 2px solid var(--bezel-border);
     padding: 24px;
     position: relative;
+    overflow: hidden;
     box-shadow: inset 0 0 25px rgba(0, 0, 0, 0.7), 0 3px 5px var(--bezel-shadow);
+    transition: border-color 0.45s cubic-bezier(0.22, 1, 0.36, 1),
+        box-shadow 0.45s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .screw {
@@ -312,6 +336,7 @@ body {
 .screw.top-left {
     top: 12px;
     left: 12px;
+    transform: rotate(-40deg);
 }
 .screw.top-right {
     top: 12px;
@@ -321,7 +346,7 @@ body {
 .screw.bottom-left {
     bottom: 12px;
     left: 12px;
-    transform: rotate(85deg);
+    transform: rotate(-125deg);
 }
 .screw.bottom-right {
     bottom: 12px;
@@ -452,6 +477,9 @@ body {
     overflow: hidden;
     box-shadow: inset 0 3px 10px rgba(0, 0, 0, 0.6),
         0 1px 2px rgba(255, 255, 255, 0.2);
+    transition: border-color 0.45s cubic-bezier(0.22, 1, 0.36, 1),
+        box-shadow 0.45s cubic-bezier(0.22, 1, 0.36, 1),
+        filter 0.45s ease;
 }
 .vu-glass-sheen {
     position: absolute;
@@ -567,6 +595,10 @@ body {
     position: relative;
     overflow: hidden;
     margin-bottom: 16px;
+    transition: background-color 0.45s cubic-bezier(0.22, 1, 0.36, 1),
+        border-color 0.45s cubic-bezier(0.22, 1, 0.36, 1),
+        color 0.45s cubic-bezier(0.22, 1, 0.36, 1),
+        box-shadow 0.45s cubic-bezier(0.22, 1, 0.36, 1);
 }
 .vfd-grid-overlay {
     position: absolute;
@@ -919,70 +951,342 @@ body {
     border-radius: 8px;
     border: 1px solid rgba(255, 255, 255, 0.05);
 }
+
+/* Studio Linear Fader Seek Control */
+.track-slider-group {
+    direction: ltr;
+    background: linear-gradient(180deg, #101418 0%, #171c22 100%);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 7px;
+    padding: 7px 10px 6px;
+    box-shadow: inset 0 2px 8px rgba(0, 0, 0, 0.85),
+        0 1px 0 rgba(255, 255, 255, 0.08);
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    position: relative;
+    transition: border-color 0.3s ease, box-shadow 0.3s ease;
+}
+
+.track-slider-group:hover,
+.track-slider-group.is-seeking {
+    border-color: rgba(255, 255, 255, 0.18);
+}
+
+.seek-header {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0 2px;
+}
+
+.seek-label {
+    font-family: "Orbitron", sans-serif;
+    font-size: 0.48rem;
+    font-weight: 700;
+    letter-spacing: 1.4px;
+    color: var(--text-muted);
+}
+
 .seek-track-wrapper {
     position: relative;
     width: 100%;
-    height: 24px;
+    height: 26px;
     display: flex;
     align-items: center;
-}
-#seek-slider {
-    -webkit-appearance: none;
-    appearance: none;
-    width: 100%;
-    height: 8px;
-    background: #080a0c;
-    border-radius: 4px;
-    border: 1px solid #2a313a;
-    outline: none;
-    cursor: pointer;
-    position: relative;
-    z-index: 2;
-    margin: 0;
-    box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.8);
     direction: ltr;
+    --seek-ratio: 0;
+    --hover-ratio: 0;
 }
+
+/* Floating VFD Time Scrub Tooltip */
+.seek-tooltip {
+    position: absolute;
+    bottom: calc(100% + 7px);
+    left: 11px;
+    transform: translateX(-50%) translateY(4px) scale(0.92);
+    background: var(--vfd-bg);
+    color: var(--vfd-glow);
+    border: 1px solid var(--vfd-subglow);
+    border-radius: 4px;
+    padding: 2px 7px;
+    font-family: "Share Tech Mono", monospace;
+    font-size: 0.72rem;
+    font-weight: 700;
+    letter-spacing: 0.8px;
+    text-shadow: 0 0 8px var(--vfd-glow);
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.9), 0 0 10px rgba(0, 0, 0, 0.6);
+    pointer-events: none;
+    opacity: 0;
+    z-index: 15;
+    white-space: nowrap;
+    transition: opacity 0.16s ease, transform 0.16s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.seek-tooltip::after {
+    content: "";
+    position: absolute;
+    top: 100%;
+    left: 50%;
+    transform: translateX(-50%);
+    border-width: 4px 4px 0 4px;
+    border-style: solid;
+    border-color: var(--vfd-subglow) transparent transparent transparent;
+}
+
+.seek-tooltip.visible {
+    opacity: 1;
+    transform: translateX(-50%) translateY(0) scale(1);
+}
+
+/* Recessed Machined Groove */
+.seek-groove {
+    position: absolute;
+    left: 4px;
+    right: 4px;
+    height: 8px;
+    background: linear-gradient(180deg, #040506 0%, #0b0e12 65%, #12171d 100%);
+    border-radius: 999px;
+    border: 1px solid #262d36;
+    box-shadow: inset 0 2px 5px rgba(0, 0, 0, 0.95),
+        0 1px 0 rgba(255, 255, 255, 0.08);
+    overflow: hidden;
+    pointer-events: none;
+    z-index: 1;
+}
+
+/* Ghost Hover Preview Fill */
+.seek-hover-fill {
+    position: absolute;
+    top: 1px;
+    bottom: 1px;
+    left: 7px;
+    width: calc(var(--hover-ratio) * (100% - 14px));
+    border-radius: 999px;
+    background: var(--vfd-glow);
+    opacity: 0;
+    transition: opacity 0.15s ease;
+    pointer-events: none;
+}
+
+.seek-track-wrapper:hover .seek-hover-fill {
+    opacity: 0.22;
+}
+
+/* Active Glowing VFD Progress Fill */
 .seek-progress-fill {
     position: absolute;
-    left: 1px;
-    height: 6px;
-    border-radius: 3px;
+    top: 1px;
+    bottom: 1px;
+    left: 7px;
+    width: calc(var(--seek-ratio) * (100% - 14px));
+    border-radius: 999px;
     background: linear-gradient(
         90deg,
         var(--vfd-subglow) 0%,
         var(--vfd-glow) 100%
     );
-    box-shadow: 0 0 10px var(--vfd-subglow);
+    box-shadow: 0 0 10px var(--vfd-subglow),
+        inset 0 1px 1px rgba(255, 255, 255, 0.45);
     pointer-events: none;
-    z-index: 1;
-    width: 0%;
-    transition: width 0.05s linear;
+    overflow: hidden;
 }
+
+/* Subtle Energy Shimmer During Playback */
+.track-slider-group.is-playing .seek-progress-fill::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(
+        90deg,
+        transparent 0%,
+        rgba(255, 255, 255, 0.45) 50%,
+        transparent 100%
+    );
+    transform: translateX(-100%);
+    animation: seek-energy-sweep 2.4s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+@keyframes seek-energy-sweep {
+    0% {
+        transform: translateX(-100%);
+    }
+    60%,
+    100% {
+        transform: translateX(180%);
+    }
+}
+
+/* Custom Machined Hardware Fader Cap */
+.seek-fader-cap {
+    position: absolute;
+    top: 50%;
+    left: calc(var(--seek-ratio) * (100% - 22px));
+    width: 22px;
+    height: 22px;
+    transform: translateY(-50%);
+    background: linear-gradient(180deg, #dce3eb 0%, #68727d 45%, #23282e 100%);
+    border: 1px solid #0c0e11;
+    border-radius: 4px;
+    box-shadow: 0 3px 7px rgba(0, 0, 0, 0.85),
+        inset 0 1px 1px rgba(255, 255, 255, 0.75),
+        inset 0 -1px 1px rgba(0, 0, 0, 0.6);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 2.5px;
+    padding: 0 3px;
+    pointer-events: none;
+    z-index: 3;
+    transition: transform 0.14s cubic-bezier(0.22, 1, 0.36, 1),
+        box-shadow 0.2s ease, border-color 0.2s ease;
+}
+
+.fader-grip {
+    width: 1.5px;
+    height: 11px;
+    border-radius: 1px;
+    background: rgba(12, 15, 18, 0.75);
+    box-shadow: 1px 0 0 rgba(255, 255, 255, 0.35);
+}
+
+.fader-led {
+    width: 3px;
+    height: 14px;
+    border-radius: 2px;
+    background: var(--vfd-glow);
+    box-shadow: 0 0 6px var(--vfd-glow), inset 0 0 2px #fff;
+    transition: box-shadow 0.2s ease, height 0.15s ease;
+}
+
+.seek-track-wrapper:hover .seek-fader-cap,
+.track-slider-group.is-seeking .seek-fader-cap {
+    transform: translateY(-50%) scale(1.07);
+    border-color: var(--vfd-subglow);
+    box-shadow: 0 4px 10px rgba(0, 0, 0, 0.9), 0 0 10px var(--vfd-subglow),
+        inset 0 1px 1px rgba(255, 255, 255, 0.85);
+}
+
+.track-slider-group.is-seeking .fader-led {
+    height: 16px;
+    box-shadow: 0 0 10px var(--vfd-glow), inset 0 0 3px #fff;
+}
+
+/* Native Invisible Interactive Input Over Visual Fader */
+#seek-slider {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 100%;
+    height: 26px;
+    background: transparent;
+    border: none;
+    outline: none;
+    cursor: pointer;
+    position: relative;
+    z-index: 5;
+    margin: 0;
+    direction: ltr;
+    opacity: 0;
+}
+
+#seek-slider:active {
+    cursor: grabbing;
+}
+
+#seek-slider:focus-visible ~ .seek-fader-cap {
+    border-color: var(--vfd-glow);
+    box-shadow: 0 0 0 2px var(--vfd-glow), 0 3px 8px rgba(0, 0, 0, 0.9);
+}
+
 #seek-slider::-webkit-slider-thumb {
     -webkit-appearance: none;
     appearance: none;
-    width: 16px;
-    height: 22px;
-    border-radius: 3px;
-    background: linear-gradient(180deg, #c0cad4 0%, #525962 48%, #202428 100%);
-    border: 1px solid #111;
+    width: 22px;
+    height: 24px;
     cursor: grab;
-    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.9), inset 0 1px 1px #fff;
-    transition: transform 0.1s, box-shadow 0.1s;
 }
+
 #seek-slider:active::-webkit-slider-thumb {
     cursor: grabbing;
-    transform: scale(1.1);
-    box-shadow: 0 0 10px var(--vfd-glow), inset 0 1px 1px #fff;
 }
+
 #seek-slider::-moz-range-thumb {
-    width: 16px;
-    height: 22px;
-    border-radius: 3px;
-    background: linear-gradient(180deg, #c0cad4 0%, #525962 48%, #202428 100%);
-    border: 1px solid #111;
+    width: 22px;
+    height: 24px;
+    border: none;
+    background: transparent;
     cursor: grab;
-    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.9), inset 0 1px 1px #fff;
+}
+
+/* Precision Engraved Ruler Ticks */
+.seek-ruler {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    padding: 0 10px;
+    height: 6px;
+    pointer-events: none;
+}
+
+.ruler-tick {
+    width: 1px;
+    height: 3px;
+    background: rgba(255, 255, 255, 0.16);
+    border-radius: 1px;
+}
+
+.ruler-tick.mid {
+    height: 4px;
+    background: rgba(255, 255, 255, 0.28);
+}
+
+.ruler-tick.major {
+    height: 6px;
+    width: 1.5px;
+    background: var(--vfd-subglow);
+    opacity: 0.75;
+}
+
+/* Theme Specific Adjustments for Seek Fader */
+[data-theme="silver"] .track-slider-group {
+    background: linear-gradient(180deg, #d7dee6 0%, #c1cad4 100%);
+    border-color: #ffffff;
+    box-shadow: inset 0 1px 2px rgba(255, 255, 255, 0.8),
+        0 2px 6px rgba(0, 0, 0, 0.18);
+}
+
+[data-theme="silver"] .seek-groove {
+    background: linear-gradient(180deg, #64748b 0%, #94a3b8 100%);
+    border-color: #475569;
+    box-shadow: inset 0 2px 4px rgba(15, 23, 42, 0.55),
+        0 1px 0 rgba(255, 255, 255, 0.75);
+}
+
+[data-theme="silver"] .ruler-tick {
+    background: rgba(15, 23, 42, 0.28);
+}
+
+[data-theme="silver"] .ruler-tick.mid {
+    background: rgba(15, 23, 42, 0.48);
+}
+
+[data-theme="gold"] .track-slider-group {
+    border-color: #8c7343;
+    background: linear-gradient(180deg, #1b140c 0%, #2a2013 100%);
+}
+
+[data-theme="gold"] .seek-fader-cap {
+    background: linear-gradient(180deg, #f7e2b2 0%, #b59457 48%, #4b3b22 100%);
+    border-color: #2c2010;
+}
+
+[data-theme="cyberpunk"] .track-slider-group {
+    border-color: rgba(255, 0, 119, 0.45);
+}
+
+[data-theme="cyberpunk"] .seek-progress-fill {
+    background: linear-gradient(90deg, #00f0ff 0%, #ff0077 100%);
+    box-shadow: 0 0 12px rgba(255, 0, 119, 0.75);
 }
 
 /* Studio VFD Segmented Visualizer */
@@ -1162,7 +1466,7 @@ body {
     gap: 4px;
     box-shadow: 0 4px 8px rgba(0, 0, 0, 0.5),
         inset 0 1px 0 rgba(255, 255, 255, 0.2);
-    transition: all 0.12s ease;
+    transition: all 0.25s cubic-bezier(0.22, 1, 0.36, 1);
 }
 .deck-btn span {
     font-family: "Orbitron", sans-serif;
@@ -1222,7 +1526,8 @@ body {
     opacity: 0;
     transform: translateY(105%);
     pointer-events: none;
-    transition: transform 0.45s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.4s ease;
+    transition: transform 0.45s cubic-bezier(0.16, 1, 0.3, 1),
+        opacity 0.4s ease, border-color 0.45s ease, box-shadow 0.45s ease;
     z-index: 10;
 }
 
@@ -1375,7 +1680,7 @@ body {
     display: flex;
     align-items: center;
     gap: 8px;
-    transition: all 0.2s;
+    transition: all 0.25s cubic-bezier(0.22, 1, 0.36, 1);
 }
 .hardware-action-btn.primary {
     background: linear-gradient(180deg, #2b3947 0%, #1a222a 100%);
@@ -1386,14 +1691,19 @@ body {
     box-shadow: 0 0 10px rgba(0, 255, 204, 0.25);
 }
 .hardware-action-btn.mini-btn {
-    padding: 9px 14px;
-    font-size: 1rem;
-    line-height: 1;
+    padding: 9px 11px;
+    justify-content: center;
+}
+.hardware-action-btn.mini-btn svg {
+    transition: transform 0.35s cubic-bezier(0.2, 0.9, 0.3, 1);
 }
 .hardware-action-btn.mini-btn.active {
     color: var(--vfd-glow);
     border-color: var(--vfd-glow);
     box-shadow: 0 0 10px rgba(0, 255, 204, 0.4);
+}
+.hardware-action-btn.mini-btn.active svg {
+    transform: rotate(180deg);
 }
 .search-box-embedded {
     flex-grow: 1;
@@ -1407,6 +1717,7 @@ body {
     color: #fff;
     font-size: 0.85rem;
     outline: none;
+    transition: border-color 0.25s ease;
 }
 .search-box-embedded input:focus {
     border-color: var(--vfd-glow);
@@ -1470,6 +1781,10 @@ body {
     border-radius: 12px;
     padding: 18px;
     box-shadow: 0 15px 35px rgba(0, 0, 0, 0.6);
+    position: relative;
+    overflow: hidden;
+    transition: border-color 0.45s cubic-bezier(0.22, 1, 0.36, 1),
+        box-shadow 0.45s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .lyrics-box.hidden {
@@ -1524,6 +1839,7 @@ body {
     cursor: pointer;
     margin-top: 10px;
     font-weight: 600;
+    transition: all 0.25s ease;
 }
 
 #playlist-list::-webkit-scrollbar,
@@ -1581,7 +1897,7 @@ body {
 .theme-arrow-icon {
     font-size: 0.65rem;
     color: var(--vfd-glow);
-    transition: transform 0.35s ease;
+    transition: transform 0.35s ease, color 0.35s ease;
 }
 
 .theme-menu-btn.open .theme-arrow-icon {
@@ -1598,7 +1914,7 @@ body {
 }
 
 .theme-picker-panel.open {
-    max-height: 280px;
+    max-height: 320px;
     opacity: 1;
     margin-top: 12px;
 }
@@ -1606,21 +1922,240 @@ body {
 .theme-grid {
     display: flex;
     flex-direction: column;
-    gap: 6px;
+    gap: 7px;
 }
 .theme-option {
     background: #0e1114;
     border: 1px solid #262c33;
-    border-radius: 5px;
+    border-radius: 6px;
     color: #e2e8f0;
-    padding: 8px 12px;
+    padding: 9px 12px;
     font-size: 0.78rem;
     cursor: pointer;
-    text-align: right;
-    transition: all 0.2s;
+    text-align: left;
+    direction: ltr;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    position: relative;
+    transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1),
+        border-color 0.25s ease, color 0.25s ease, box-shadow 0.25s ease,
+        background-color 0.25s ease;
 }
+.theme-option::before {
+    content: "";
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+    flex-shrink: 0;
+    border: 1px solid rgba(255, 255, 255, 0.35);
+    box-shadow: inset 0 1px 2px rgba(255, 255, 255, 0.35),
+        0 0 6px rgba(0, 0, 0, 0.8);
+    transition: transform 0.25s ease, box-shadow 0.25s ease;
+}
+.theme-option[data-theme="dark"]::before {
+    background: linear-gradient(135deg, #3c424a 0%, #14171a 60%, #00ffcc 100%);
+}
+.theme-option[data-theme="silver"]::before {
+    background: linear-gradient(135deg, #ffffff 0%, #bcc4cd 65%, #0284c7 100%);
+}
+.theme-option[data-theme="gold"]::before {
+    background: linear-gradient(135deg, #f7e2b2 0%, #786443 60%, #ffb703 100%);
+}
+.theme-option[data-theme="ocean"]::before {
+    background: linear-gradient(135deg, #1e4975 0%, #06101c 60%, #00f0ff 100%);
+}
+.theme-option[data-theme="cyberpunk"]::before {
+    background: linear-gradient(135deg, #ff0077 0%, #2b0f40 55%, #00f0ff 100%);
+}
+
+.theme-option::after {
+    content: "";
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    margin-left: auto;
+    background: #2b323b;
+    box-shadow: inset 0 1px 1px #000;
+    transition: background-color 0.25s ease, box-shadow 0.25s ease,
+        transform 0.25s ease;
+}
+
 .theme-option:hover {
     border-color: var(--vfd-glow);
+    color: #ffffff;
+    transform: translateX(3px);
+    box-shadow: inset 0 0 8px rgba(0, 255, 204, 0.16);
+}
+.theme-option:hover::before {
+    transform: scale(1.12);
+}
+.theme-option:active {
+    transform: scale(0.97);
+}
+.theme-option.active {
+    background: #141920;
+    border-color: var(--vfd-glow);
     color: var(--vfd-glow);
-    box-shadow: inset 0 0 6px rgba(0, 255, 204, 0.2);
+    font-weight: 600;
+    box-shadow: inset 0 0 12px rgba(255, 255, 255, 0.04),
+        0 0 10px rgba(0, 0, 0, 0.5);
+}
+.theme-option.active::after {
+    background: var(--vfd-glow);
+    box-shadow: 0 0 8px var(--vfd-glow), inset 0 0 2px #fff;
+    transform: scale(1.25);
+}
+
+/* ============================================
+   Theme Switch Choreography & Wave Effects
+   ============================================ */
+.theme-wave-ring {
+    position: fixed;
+    border-radius: 50%;
+    pointer-events: none;
+    z-index: 99999;
+    border: 2px solid var(--vfd-glow);
+    box-shadow: 0 0 28px var(--vfd-glow), inset 0 0 28px var(--vfd-subglow);
+    background: radial-gradient(
+        circle,
+        transparent 64%,
+        rgba(255, 255, 255, 0.08) 92%,
+        transparent 100%
+    );
+    will-change: transform, opacity;
+}
+
+/* Metallic Specular Sheen Sweep on Deck & Aux Cards */
+.deck-faceplate::after,
+.lyrics-box::after,
+.theme-picker-card::after {
+    content: "";
+    position: absolute;
+    top: -20%;
+    left: -75%;
+    width: 55%;
+    height: 140%;
+    background: linear-gradient(
+        105deg,
+        transparent 0%,
+        rgba(255, 255, 255, 0.03) 35%,
+        rgba(255, 255, 255, 0.22) 50%,
+        rgba(255, 255, 255, 0.03) 65%,
+        transparent 100%
+    );
+    transform: skewX(-22deg);
+    pointer-events: none;
+    opacity: 0;
+    z-index: 25;
+}
+
+body.theme-calibrating .deck-faceplate::after {
+    animation: chassis-sheen-sweep 0.85s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+body.theme-calibrating .lyrics-box::after,
+body.theme-calibrating .theme-picker-card::after {
+    animation: chassis-sheen-sweep 0.75s cubic-bezier(0.22, 1, 0.36, 1) 0.1s forwards;
+}
+
+@keyframes chassis-sheen-sweep {
+    0% {
+        left: -75%;
+        opacity: 0;
+    }
+    15% {
+        opacity: 1;
+    }
+    85% {
+        opacity: 0.9;
+    }
+    100% {
+        left: 145%;
+        opacity: 0;
+    }
+}
+
+/* VFD Display Phosphor Calibration Beam */
+.vfd-display::after {
+    content: "";
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: -35%;
+    width: 30%;
+    background: linear-gradient(
+        90deg,
+        transparent 0%,
+        var(--vfd-glow) 50%,
+        transparent 100%
+    );
+    opacity: 0;
+    mix-blend-mode: screen;
+    pointer-events: none;
+    z-index: 6;
+}
+
+body.theme-calibrating .vfd-display {
+    animation: vfd-calibrate-bloom 0.65s ease-out;
+}
+
+body.theme-calibrating .vfd-display::after {
+    animation: vfd-calibrate-scan 0.65s cubic-bezier(0.16, 1, 0.3, 1) 0.08s forwards;
+}
+
+@keyframes vfd-calibrate-scan {
+    0% {
+        left: -35%;
+        opacity: 0;
+    }
+    25% {
+        opacity: 0.45;
+    }
+    100% {
+        left: 120%;
+        opacity: 0;
+    }
+}
+
+@keyframes vfd-calibrate-bloom {
+    0% {
+        filter: brightness(1.45);
+    }
+    100% {
+        filter: brightness(1);
+    }
+}
+
+/* VU Meter Backlight Bloom */
+body.theme-calibrating .vu-gauge {
+    animation: vu-lamp-bloom 0.65s ease-out;
+}
+
+@keyframes vu-lamp-bloom {
+    0% {
+        filter: brightness(1.25) saturate(1.15);
+    }
+    100% {
+        filter: brightness(1) saturate(1);
+    }
+}
+
+/* Smooth Fallback Transitions for Browsers without View Transitions */
+body.theme-fallback-transition,
+body.theme-fallback-transition * {
+    transition-duration: 0.48s !important;
+    transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1) !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    body.theme-calibrating .deck-faceplate::after,
+    body.theme-calibrating .lyrics-box::after,
+    body.theme-calibrating .theme-picker-card::after,
+    body.theme-calibrating .vfd-display,
+    body.theme-calibrating .vfd-display::after,
+    body.theme-calibrating .vu-gauge,
+    .track-slider-group.is-playing .seek-progress-fill::after {
+        animation: none !important;
+    }
 }
