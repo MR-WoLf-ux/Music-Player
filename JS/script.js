@@ -5,8 +5,11 @@ const nextBtn = document.getElementById("next-btn");
 const playIcon = document.getElementById("playIcon");
 const pauseIcon = document.getElementById("pauseIcon");
 const playStatusLabel = document.getElementById("play-status-label");
+const trackSliderGroup = document.getElementById("track-slider-group");
+const seekTrackWrapper = document.getElementById("seek-track-wrapper");
 const seekSlider = document.getElementById("seek-slider");
 const seekProgressFill = document.getElementById("seek-progress-fill");
+const seekTooltip = document.getElementById("seek-tooltip");
 const currentTimeDisplay = document.getElementById("current-time");
 const durationDisplay = document.getElementById("duration");
 const playlistList = document.getElementById("playlist-list");
@@ -74,6 +77,7 @@ const scaleDots = document.querySelectorAll(".scale-dot");
 
 const dbName = "musicPlayerDB";
 const dbVersion = 1;
+const FAVORITES_STORAGE_KEY = "hifi-favorite-songs";
 const request = indexedDB.open(dbName, dbVersion);
 let db;
 let currentSongIndex = 0;
@@ -120,6 +124,44 @@ const VU_MAX_ANGLE = 42;
 let wasPlayingBeforePick = false;
 let previousCoverBackup = "./Icon/Default.png";
 let folderFallbackCover = null;
+
+// Theme Animation State
+let activeThemeTransitionId = 0;
+let calibrationResetTimer = null;
+let fallbackResetTimer = null;
+
+/* ============================================
+   Persistent Favorites Storage Helpers
+   ============================================ */
+function getFavoriteKeysSet() {
+    try {
+        const raw = localStorage.getItem(FAVORITES_STORAGE_KEY);
+        const parsed = raw ? JSON.parse(raw) : [];
+        return new Set(Array.isArray(parsed) ? parsed : []);
+    } catch (err) {
+        console.warn("Could not read favorites from localStorage:", err);
+        return new Set();
+    }
+}
+
+function saveFavoriteKeysSet(favSet) {
+    try {
+        localStorage.setItem(
+            FAVORITES_STORAGE_KEY,
+            JSON.stringify(Array.from(favSet))
+        );
+    } catch (err) {
+        console.warn("Could not save favorites to localStorage:", err);
+    }
+}
+
+function getSongUniqueKey(song) {
+    if (!song) return "";
+    if (song.file && song.file.name) {
+        return `${song.file.name}::${song.file.size}`;
+    }
+    return song.title || "";
+}
 
 /* ============================================
    Lyrics Visibility Management
@@ -590,6 +632,8 @@ folderInput.addEventListener("change", async (event) => {
         return;
     }
 
+    const favSet = getFavoriteKeysSet();
+
     const transaction = db.transaction(["songs"], "readwrite");
     const objectStore = transaction.objectStore("songs");
     const clearRequest = objectStore.clear();
@@ -614,12 +658,14 @@ folderInput.addEventListener("change", async (event) => {
                 }
             }
 
+            const songKey = getSongUniqueKey({ title: baseName, file });
+
             const song = {
                 title: baseName,
                 artist: "",
                 file: file,
                 lyrics: externalLyrics || "",
-                isFavorite: false,
+                isFavorite: favSet.has(songKey),
             };
 
             saveSongToDB(song, (id) => {
@@ -698,70 +744,125 @@ function armAutoplayOnUserGesture() {
 }
 
 /* ============================================
-   Seek Slider Progress
+   Studio Linear Fader & Seek Progress
    ============================================ */
-function updateSeekVisual(percent) {
-    seekProgressFill.style.width = `${percent}%`;
+function formatTimeMMSS(seconds) {
+    if (!Number.isFinite(seconds) || seconds < 0) return "00:00";
+    const mins = String(Math.floor(seconds / 60)).padStart(2, "0");
+    const secs = String(Math.floor(seconds % 60)).padStart(2, "0");
+    return `${mins}:${secs}`;
 }
 
-seekSlider.addEventListener("mousedown", () => {
+function updateSeekVisual(percent) {
+    const clamped = Math.max(0, Math.min(100, Number(percent) || 0));
+    const ratio = clamped / 100;
+
+    if (seekTrackWrapper) {
+        seekTrackWrapper.style.setProperty("--seek-ratio", ratio.toFixed(4));
+    } else if (seekProgressFill) {
+        seekProgressFill.style.width = `${clamped}%`;
+    }
+}
+
+function positionSeekTooltip(ratio, timeSeconds) {
+    if (!seekTooltip || !seekTrackWrapper) return;
+    const width = seekTrackWrapper.clientWidth || 160;
+    const rawCenter = 11 + ratio * Math.max(0, width - 22);
+    const clampedLeft = Math.max(22, Math.min(width - 22, rawCenter));
+
+    seekTooltip.style.left = `${clampedLeft}px`;
+    seekTooltip.textContent = formatTimeMMSS(timeSeconds);
+    seekTooltip.classList.add("visible");
+}
+
+function hideSeekTooltip() {
+    if (seekTooltip) {
+        seekTooltip.classList.remove("visible");
+    }
+}
+
+if (seekTrackWrapper) {
+    seekTrackWrapper.addEventListener("pointermove", (e) => {
+        if (isUserSeeking) return;
+        const rect = seekTrackWrapper.getBoundingClientRect();
+        const travel = Math.max(1, rect.width - 22);
+        const hoverRatio = Math.max(
+            0,
+            Math.min(1, (e.clientX - rect.left - 11) / travel)
+        );
+        seekTrackWrapper.style.setProperty(
+            "--hover-ratio",
+            hoverRatio.toFixed(4)
+        );
+
+        if (audioPlayer.duration && Number.isFinite(audioPlayer.duration)) {
+            positionSeekTooltip(hoverRatio, hoverRatio * audioPlayer.duration);
+        }
+    });
+
+    seekTrackWrapper.addEventListener("pointerleave", () => {
+        seekTrackWrapper.style.setProperty("--hover-ratio", "0");
+        if (!isUserSeeking) {
+            hideSeekTooltip();
+        }
+    });
+}
+
+function beginSeek() {
     isUserSeeking = true;
-});
-seekSlider.addEventListener(
-    "touchstart",
-    () => {
-        isUserSeeking = true;
-    },
-    { passive: true }
-);
+    if (trackSliderGroup) {
+        trackSliderGroup.classList.add("is-seeking");
+    }
+}
+
+seekSlider.addEventListener("mousedown", beginSeek);
+seekSlider.addEventListener("touchstart", beginSeek, { passive: true });
 
 seekSlider.addEventListener("input", () => {
     const val = parseFloat(seekSlider.value);
     updateSeekVisual(val);
 
-    if (audioPlayer.duration) {
-        const targetTime = (val / 100) * audioPlayer.duration;
-        const curMin = String(Math.floor(targetTime / 60)).padStart(2, "0");
-        const curSec = String(Math.floor(targetTime % 60)).padStart(2, "0");
-        currentTimeDisplay.textContent = `${curMin}:${curSec}`;
+    if (audioPlayer.duration && Number.isFinite(audioPlayer.duration)) {
+        const ratio = Math.max(0, Math.min(1, val / 100));
+        const targetTime = ratio * audioPlayer.duration;
+        currentTimeDisplay.textContent = formatTimeMMSS(targetTime);
+        positionSeekTooltip(ratio, targetTime);
     }
 });
 
 function applySeek() {
-    if (audioPlayer.duration) {
+    if (!isUserSeeking) return;
+    if (audioPlayer.duration && Number.isFinite(audioPlayer.duration)) {
         audioPlayer.currentTime =
             (parseFloat(seekSlider.value) / 100) * audioPlayer.duration;
     }
     isUserSeeking = false;
+    if (trackSliderGroup) {
+        trackSliderGroup.classList.remove("is-seeking");
+    }
+    hideSeekTooltip();
 }
 
 seekSlider.addEventListener("mouseup", applySeek);
 seekSlider.addEventListener("touchend", applySeek);
 seekSlider.addEventListener("change", applySeek);
+window.addEventListener("mouseup", applySeek);
+window.addEventListener("touchend", applySeek);
+
+audioPlayer.addEventListener("loadedmetadata", () => {
+    if (audioPlayer.duration && Number.isFinite(audioPlayer.duration)) {
+        durationDisplay.textContent = formatTimeMMSS(audioPlayer.duration);
+    }
+});
 
 audioPlayer.addEventListener("timeupdate", () => {
-    if (!isUserSeeking && audioPlayer.duration) {
+    if (!isUserSeeking && audioPlayer.duration && Number.isFinite(audioPlayer.duration)) {
         const percent = (audioPlayer.currentTime / audioPlayer.duration) * 100;
         seekSlider.value = percent;
         updateSeekVisual(percent);
 
-        const curMin = String(
-            Math.floor(audioPlayer.currentTime / 60)
-        ).padStart(2, "0");
-        const curSec = String(
-            Math.floor(audioPlayer.currentTime % 60)
-        ).padStart(2, "0");
-        const durMin = String(Math.floor(audioPlayer.duration / 60)).padStart(
-            2,
-            "0"
-        );
-        const durSec = String(Math.floor(audioPlayer.duration % 60)).padStart(
-            2,
-            "0"
-        );
-
-        currentTimeDisplay.textContent = `${curMin}:${curSec}`;
-        durationDisplay.textContent = `${durMin}:${durSec}`;
+        currentTimeDisplay.textContent = formatTimeMMSS(audioPlayer.currentTime);
+        durationDisplay.textContent = formatTimeMMSS(audioPlayer.duration);
     }
 });
 
@@ -859,6 +960,11 @@ function loadSong(songId, autoPlay = true) {
         audioPlayer.src = URL.createObjectURL(song.file);
         currentSongIndex = playlist.findIndex((s) => s.id === songId);
 
+        seekSlider.value = 0;
+        updateSeekVisual(0);
+        currentTimeDisplay.textContent = "00:00";
+        durationDisplay.textContent = "00:00";
+
         trackNumberDisplay.textContent = String(currentSongIndex + 1).padStart(
             2,
             "0"
@@ -950,6 +1056,10 @@ function updatePlayButtonText() {
         playStatusLabel.textContent = "PAUSE";
         compactDisc.classList.add("spinning");
         laserLed.classList.add("active");
+    }
+
+    if (trackSliderGroup) {
+        trackSliderGroup.classList.toggle("is-playing", !isPaused);
     }
 
     const currentIndicator = playlistList.querySelector(
@@ -1135,6 +1245,24 @@ function attemptAutoPlayWithTray() {
 function loadSavedPlaylist() {
     getAllSongsFromDB((songs) => {
         if (songs && songs.length > 0) {
+            const favSet = getFavoriteKeysSet();
+            let favSetUpdated = false;
+
+            songs.forEach((song) => {
+                const key = getSongUniqueKey(song);
+                if (song.isFavorite && key && !favSet.has(key)) {
+                    favSet.add(key);
+                    favSetUpdated = true;
+                } else if (!song.isFavorite && key && favSet.has(key)) {
+                    song.isFavorite = true;
+                    updateSongMetadataInDB(song.id, { isFavorite: true });
+                }
+            });
+
+            if (favSetUpdated) {
+                saveFavoriteKeysSet(favSet);
+            }
+
             playlist = songs;
             updateLyricsVisibility();
             displayPlaylist();
@@ -1243,6 +1371,17 @@ function toggleFavoriteDirect(songId, targetBtn) {
     song.isFavorite = !song.isFavorite;
     updateSongMetadataInDB(songId, { isFavorite: song.isFavorite });
 
+    const favSet = getFavoriteKeysSet();
+    const songKey = getSongUniqueKey(song);
+    if (songKey) {
+        if (song.isFavorite) {
+            favSet.add(songKey);
+        } else {
+            favSet.delete(songKey);
+        }
+        saveFavoriteKeysSet(favSet);
+    }
+
     if (playlist[currentSongIndex]?.id === songId) {
         indFav.classList.toggle("active", song.isFavorite);
     }
@@ -1267,7 +1406,6 @@ function togglePlaylistView(forceState) {
 
     cdDeck.classList.toggle("playlist-active", targetState);
     togglePlaylistBtn.classList.toggle("active", targetState);
-    togglePlaylistBtn.textContent = targetState ? "↓" : "↑";
 }
 
 togglePlaylistBtn.addEventListener("click", () => {
@@ -1278,6 +1416,150 @@ if (playlistCloseBtn) {
     playlistCloseBtn.addEventListener("click", () => {
         togglePlaylistView(false);
     });
+}
+
+/* ============================================
+   Theme Switching Choreography
+   ============================================ */
+function setThemeDOM(theme) {
+    document.body.setAttribute("data-theme", theme);
+    localStorage.setItem("hifi-theme", theme);
+
+    themeOptions.forEach((opt) => {
+        const isActive = opt.dataset.theme === theme;
+        opt.classList.toggle("active", isActive);
+        opt.setAttribute("aria-pressed", String(isActive));
+    });
+}
+
+function triggerHardwareCalibration() {
+    if (calibrationResetTimer) {
+        clearTimeout(calibrationResetTimer);
+    }
+    document.body.classList.remove("theme-calibrating");
+    void document.body.offsetWidth;
+    document.body.classList.add("theme-calibrating");
+
+    calibrationResetTimer = setTimeout(() => {
+        document.body.classList.remove("theme-calibrating");
+        calibrationResetTimer = null;
+    }, 950);
+}
+
+function spawnThemeWaveRing(x, y, endRadius) {
+    const ring = document.createElement("div");
+    ring.className = "theme-wave-ring";
+    const diameter = endRadius * 2;
+    ring.style.left = `${x}px`;
+    ring.style.top = `${y}px`;
+    ring.style.width = `${diameter}px`;
+    ring.style.height = `${diameter}px`;
+    ring.style.transform = "translate(-50%, -50%) scale(0.02)";
+
+    document.body.appendChild(ring);
+
+    const anim = ring.animate(
+        [
+            {
+                transform: "translate(-50%, -50%) scale(0.02)",
+                opacity: 0.95,
+            },
+            {
+                transform: "translate(-50%, -50%) scale(0.68)",
+                opacity: 0.78,
+                offset: 0.65,
+            },
+            {
+                transform: "translate(-50%, -50%) scale(1.03)",
+                opacity: 0,
+            },
+        ],
+        {
+            duration: 780,
+            easing: "cubic-bezier(0.22, 1, 0.36, 1)",
+            fill: "forwards",
+        }
+    );
+
+    const cleanup = () => {
+        if (ring.parentNode) ring.remove();
+    };
+    anim.onfinish = cleanup;
+    setTimeout(cleanup, 850);
+}
+
+function applyThemeWithAnimation(theme, event, clickedBtn) {
+    const currentTheme = document.body.getAttribute("data-theme") || "dark";
+    const prefersReducedMotion = window.matchMedia(
+        "(prefers-reduced-motion: reduce)"
+    ).matches;
+
+    if (theme === currentTheme) {
+        if (!prefersReducedMotion) {
+            triggerHardwareCalibration();
+        }
+        return;
+    }
+
+    if (prefersReducedMotion) {
+        setThemeDOM(theme);
+        return;
+    }
+
+    const rect = clickedBtn.getBoundingClientRect();
+    const x =
+        event && event.clientX > 0 ? event.clientX : rect.left + rect.width / 2;
+    const y =
+        event && event.clientY > 0 ? event.clientY : rect.top + rect.height / 2;
+
+    const endRadius = Math.hypot(
+        Math.max(x, window.innerWidth - x),
+        Math.max(y, window.innerHeight - y)
+    );
+
+    if (typeof document.startViewTransition === "function") {
+        const transitionId = ++activeThemeTransitionId;
+        const transition = document.startViewTransition(() => {
+            setThemeDOM(theme);
+        });
+
+        transition.ready
+            .then(() => {
+                if (transitionId !== activeThemeTransitionId) return;
+
+                spawnThemeWaveRing(x, y, endRadius);
+                triggerHardwareCalibration();
+
+                document.documentElement.animate(
+                    {
+                        clipPath: [
+                            `circle(0px at ${x}px ${y}px)`,
+                            `circle(${endRadius}px at ${x}px ${y}px)`,
+                        ],
+                    },
+                    {
+                        duration: 780,
+                        easing: "cubic-bezier(0.22, 1, 0.36, 1)",
+                        pseudoElement: "::view-transition-new(root)",
+                    }
+                );
+            })
+            .catch(() => {});
+    } else {
+        // Smooth Fallback for Browsers without View Transitions API
+        if (fallbackResetTimer) {
+            clearTimeout(fallbackResetTimer);
+        }
+        document.body.classList.add("theme-fallback-transition");
+        setThemeDOM(theme);
+        spawnThemeWaveRing(x, y, endRadius);
+        triggerHardwareCalibration();
+
+        fallbackResetTimer = setTimeout(() => {
+            document.body.classList.remove("theme-fallback-transition");
+            fallbackResetTimer = null;
+        }, 600);
+    }
 }
 
 /* ============================================
@@ -1339,14 +1621,13 @@ themeToggleBtn.addEventListener("click", () => {
 });
 
 themeOptions.forEach((btn) => {
-    btn.addEventListener("click", () => {
+    btn.addEventListener("click", (event) => {
         const theme = btn.dataset.theme;
-        document.body.setAttribute("data-theme", theme);
-        localStorage.setItem("hifi-theme", theme);
+        applyThemeWithAnimation(theme, event, btn);
     });
 });
 const savedTheme = localStorage.getItem("hifi-theme") || "dark";
-document.body.setAttribute("data-theme", savedTheme);
+setThemeDOM(savedTheme);
 
 /* ============================================
    Keyboard Hotkeys
@@ -1362,11 +1643,11 @@ document.addEventListener("keydown", (e) => {
             break;
         case "ArrowRight":
             e.preventDefault();
-            playNext();
+            playPrev();
             break;
         case "ArrowLeft":
             e.preventDefault();
-            playPrev();
+            playNext();
             break;
         case "ArrowUp":
             e.preventDefault();
@@ -1415,3 +1696,17 @@ request.onupgradeneeded = (e) => {
 
 updateLyricsVisibility();
 updateVolume(1);
+updateSeekVisual(0);
+
+if ("serviceWorker" in navigator) {
+    window.addEventListener("load", () => {
+        navigator.serviceWorker
+            .register("./service-worker.js")
+            .then((registration) => {
+                console.log("Service Worker registered:", registration);
+            })
+            .catch((error) => {
+                console.error("Service Worker registration failed:", error);
+            });
+    });
+}
